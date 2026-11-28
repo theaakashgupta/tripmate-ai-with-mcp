@@ -27,11 +27,9 @@ from booking import (
     resolve_adapter,
 )
 
-# This is to allow nested event loops for async calls in FastAPI
-import nest_asyncio
-nest_asyncio.apply()
-
-
+# The LangGraph workflow is synchronous and its agents call asyncio.run()
+# internally. Running it in a worker thread gives those calls a clean event
+# loop without patching asyncio (nest_asyncio breaks anyio/StaticFiles).
 BASE_DIR = Path(__file__).resolve().parent
 
 @asynccontextmanager
@@ -143,9 +141,10 @@ async def travel_planner(request_data: TravelRequest):
                 }
             )
 
-        result = run_travel_agent(
+        result = await asyncio.to_thread(
+            run_travel_agent,
             user_input=user_message,
-            thread_id=request_data.thread_id
+            thread_id=request_data.thread_id,
         )
 
         return JSONResponse(
@@ -180,7 +179,8 @@ async def travel_planner(request_data: TravelRequest):
 async def booking_approval(request_data: ApprovalRequest):
     """Explicit confirmation for a purchase or cancellation."""
     try:
-        result = approve_booking(
+        result = await asyncio.to_thread(
+            approve_booking,
             thread_id=request_data.thread_id,
             action=request_data.action,
             approval_id=request_data.approval_id,
@@ -208,7 +208,8 @@ async def booking_approval(request_data: ApprovalRequest):
 async def booking_cancel(request_data: CancelRequest):
     """Ask for approval to cancel — the cancel itself is never automatic."""
     try:
-        result = request_cancellation(
+        result = await asyncio.to_thread(
+            request_cancellation,
             thread_id=request_data.thread_id,
             reference=request_data.reference,
         )
@@ -233,7 +234,7 @@ async def booking_cancel(request_data: CancelRequest):
 @app.get("/api/booking/status/{thread_id}")
 async def booking_status(thread_id: str):
     try:
-        state = get_booking_state(thread_id)
+        state = await asyncio.to_thread(get_booking_state, thread_id)
         return JSONResponse(content={"success": True, **state})
     except ValueError as error:
         return JSONResponse(

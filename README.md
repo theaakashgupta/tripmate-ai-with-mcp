@@ -134,6 +134,19 @@ Then open your browser at:
 http://127.0.0.1:8000/
 ```
 
+### Next.js frontend (optional)
+
+A richer React UI lives in `frontend/`. With the FastAPI server running:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Then open **http://127.0.0.1:3000/**. Requests to `/api/*` are proxied to the
+FastAPI server on port 8000 (see `frontend/README.md`).
+
 ## Using MCP Tools
 
 The app uses MCP behind the scenes, so there is no separate frontend change required after the environment is set up.
