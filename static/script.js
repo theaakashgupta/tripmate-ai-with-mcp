@@ -1,6 +1,76 @@
 let currentThreadId = localStorage.getItem("travel_thread_id") || null;
 let latestAnswerMarkdown = "";
 let currentApproval = null;
+let loadingTimer = null;
+
+const LOADING_STEPS = [
+    "Understanding your request...",
+    "Searching flights...",
+    "Finding hotels...",
+    "Checking the weather...",
+    "Building your day-by-day itinerary...",
+    "Putting the final plan together..."
+];
+
+// Generating a full plan takes 1-2 minutes; give up only well past that.
+const FETCH_TIMEOUT_MS = 4 * 60 * 1000;
+
+function startLoadingFeedback() {
+    const status = document.getElementById("loadingStatus");
+    if (!status) return;
+
+    const startedAt = Date.now();
+    let step = 0;
+
+    const render = function() {
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+        const text = LOADING_STEPS[Math.min(step, LOADING_STEPS.length - 1)];
+        status.textContent = text + " (" + elapsed +
+            "s - a full plan can take 1-2 minutes, please keep this tab open)";
+    };
+
+    status.classList.remove("hidden");
+    render();
+    loadingTimer = setInterval(function() {
+        step += 1;
+        render();
+    }, 12000);
+}
+
+function stopLoadingFeedback() {
+    if (loadingTimer) {
+        clearInterval(loadingTimer);
+        loadingTimer = null;
+    }
+    const status = document.getElementById("loadingStatus");
+    if (status) {
+        status.classList.add("hidden");
+        status.textContent = "";
+    }
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(function() {
+        controller.abort();
+    }, timeoutMs || FETCH_TIMEOUT_MS);
+
+    try {
+        return await fetch(url, Object.assign({}, options, {
+            signal: controller.signal
+        }));
+    } catch (error) {
+        if (error.name === "AbortError") {
+            throw new Error(
+                "This is taking longer than expected. The server may be " +
+                "busy or waking up - please try again in a minute."
+            );
+        }
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 function setPrompt(text) {
     document.getElementById("userInput").value = text;
@@ -16,9 +86,11 @@ function setLoading(isLoading) {
     if (isLoading) {
         btnText.classList.add("hidden");
         btnLoader.classList.remove("hidden");
+        startLoadingFeedback();
     } else {
         btnText.classList.remove("hidden");
         btnLoader.classList.add("hidden");
+        stopLoadingFeedback();
     }
 }
 
@@ -44,7 +116,7 @@ function showResult(answer, threadId, booking) {
     const threadInfo = document.getElementById("threadInfo");
 
     if (typeof marked !== "undefined") {
-        resultBox.innerHTML = marked.parse(answer);
+        resultBox.innerHTML = renderMarkdown(answer);
     } else {
         resultBox.innerText = answer;
     }
@@ -113,7 +185,7 @@ async function sendMessage() {
     setLoading(true);
 
     try {
-        const response = await fetch("/api/travel", {
+        const response = await fetchWithTimeout("/api/travel", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -330,10 +402,17 @@ function safeUrl(value) {
 
 
 function renderMarkdown(text) {
+    let html;
     if (typeof marked !== "undefined") {
-        return marked.parse(text);
+        html = marked.parse(text);
+    } else {
+        html = escapeHtml(text).replace(/\n/g, "<br>");
     }
-    return escapeHtml(text).replace(/\n/g, "<br>");
+    // The plan text comes from an LLM, so sanitize any raw HTML in it.
+    if (typeof DOMPurify !== "undefined") {
+        html = DOMPurify.sanitize(html);
+    }
+    return html;
 }
 
 
@@ -649,9 +728,7 @@ function renderRecords(records, receipt) {
     });
 
     if (receipt) {
-        receiptBox.innerHTML = (typeof marked !== "undefined")
-            ? marked.parse(receipt)
-            : escapeHtml(receipt);
+        receiptBox.innerHTML = renderMarkdown(receipt);
         receiptBox.classList.remove("hidden");
     } else {
         receiptBox.classList.add("hidden");
@@ -667,7 +744,7 @@ function renderRecords(records, receipt) {
 
 
 async function postBooking(url, body) {
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)

@@ -347,7 +347,7 @@ def flight_agent(state: TravelState):
         flight_data = ask(
             "You are an expert travel flight planner.",
             prompt,
-            max_tokens=350
+            max_tokens=600
         )
 
         tasks, progress = _track(
@@ -488,7 +488,7 @@ Make the itinerary practical, budget-aware, and easy to follow.
     itinerary = ask(
         "You are an expert travel planner.",
         prompt,
-        max_tokens=450
+        max_tokens=1200
     )
 
     tasks, progress = _track(
@@ -549,6 +549,9 @@ Format the final answer beautifully using these sections:
 
 Important:
 - Be clear and practical.
+- State every amount in the currency the user used in the request.
+  Do not convert to other currencies unless asked; if a conversion is
+  needed, double-check the arithmetic and label it as approximate.
 - Mention that live flight API may not provide ticket prices if pricing is unavailable.
 - Include weather-based travel advice.
 - Keep the response useful for real travel planning.
@@ -561,7 +564,7 @@ Important:
     answer = ask(
         "You are a professional AI travel booking assistant.",
         final_prompt,
-        max_tokens=600
+        max_tokens=2500
     )
 
     receipt = clip(state.get("receipt", ""), 1500)
@@ -652,8 +655,12 @@ def _fallback_plan(query: str) -> dict:
             incoming["budget"] = float(budget_match.group(1).replace(",", ""))
         except ValueError:
             pass
-    if re.search(r"\b(lakh|lakhs|crore|taka|bdt)\b", str(query or ""), re.IGNORECASE):
+    lowered_query = str(query or "").lower()
+    if re.search(r"\b(taka|bdt)\b", lowered_query):
         incoming["currency"] = "BDT"
+    elif re.search(r"\b(lakh|lakhs|crore|crores|inr|rs\.?)\b", lowered_query) or "\u20b9" in lowered_query:
+        # lakh / crore / Rs are Indian usage - map them to INR, not BDT.
+        incoming["currency"] = "INR"
 
     return incoming
 
@@ -669,7 +676,7 @@ Fields:
 - end_date (YYYY-MM-DD or "")
 - travelers: array of {{"name": "Full Name"}} — only real person names
 - budget (number or null)
-- currency (ISO code like USD/BDT, or "")
+- currency (ISO code like USD/INR, or "")
 - summary (max 12 words)
 
 Today is {datetime.date.today().isoformat()}.
