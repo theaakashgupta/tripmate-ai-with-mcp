@@ -404,6 +404,13 @@ textarea::placeholder {
     display: none;
 }
 
+.loading-status {
+    margin-top: 12px;
+    font-size: 0.92rem;
+    color: #93c5fd;
+    line-height: 1.4;
+}
+
 .booking-section {
     margin-top: 26px;
     padding-top: 22px;
