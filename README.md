@@ -112,6 +112,11 @@ Set `BOOKING_PROVIDER_MODE=playwright` to replace the simulated prices with
 live ones from Google Flights and Booking.com — see
 [Browser automation](#browser-automation-optional).
 
+`ALLOWED_ORIGINS` is a comma separated list of browser origins allowed to call
+the API (for example `https://tripmate-ai.vercel.app`). It defaults to `*`, so
+the hosted frontend and local development work without extra setup; set it when
+you want to lock the API down to one frontend.
+
 ## Installation
 
 ```bash
@@ -146,6 +151,23 @@ npm run dev
 
 Then open **http://127.0.0.1:3000/**. Requests to `/api/*` are proxied to the
 FastAPI server on port 8000 (see `frontend/README.md`).
+
+### Hosting the frontend on Vercel
+
+The FastAPI app on Render keeps serving the API; the Next.js UI can run on
+Vercel instead so the page loads instantly while the API stays where it is.
+
+1. Import this repository at [vercel.com/new](https://vercel.com/new) and set
+   **Root Directory** to `frontend`. Next.js is detected automatically.
+2. Add the environment variable
+   `NEXT_PUBLIC_API_BASE_URL=https://tripmate-ai-with-mcp-1.onrender.com`
+   (the Render URL of this API). It is inlined at build time, so redeploy after
+   changing it.
+3. Deploy. The browser then calls the Render API directly, which is why the
+   API answers CORS preflights (`ALLOWED_ORIGINS` below).
+
+`.github/workflows/keep-alive.yml` pings `GET /health` every 10 minutes so the
+free Render instance does not spin down and cold start in front of a visitor.
 
 ## Using MCP Tools
 

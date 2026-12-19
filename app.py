@@ -7,6 +7,7 @@ from pathlib import Path
 import uvicorn
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -32,6 +33,16 @@ from booking import (
 # loop without patching asyncio (nest_asyncio breaks anyio/StaticFiles).
 BASE_DIR = Path(__file__).resolve().parent
 
+# The Next.js frontend runs on Vercel and calls this API from the browser, so
+# the API has to answer CORS preflights. Set ALLOWED_ORIGINS to a comma
+# separated list (for example the Vercel URL) to lock it down; the default
+# keeps the hosted frontend and local development working out of the box.
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in (os.getenv("ALLOWED_ORIGINS") or "*").split(",")
+    if origin.strip()
+]
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Shut the browser down when the server stops."""
@@ -48,6 +59,14 @@ app = FastAPI(
     description="LangGraph Multi-Agent Travel Planner with FastAPI Frontend",
     version="1.1.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
 )
 
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
-import type { Approval, DecisionPayload, Purchase } from "@/lib/types";
+import type { Approval, DecisionPayload, Purchase, TripOption } from "@/lib/types";
 import { detailFacts, money, safeUrl } from "@/lib/format";
 
 interface Props {
@@ -36,7 +36,7 @@ function PurchaseCard({
   busy: boolean;
   onDecide: (payload: DecisionPayload) => void;
 }) {
-  const option = purchase.option || ({} as Purchase["option"]);
+  const option = (purchase.option || {}) as TripOption;
   const quote = purchase.quote || {};
   const details = (option.details || {}) as Record<string, unknown>;
   const approvalId = purchase.approval?.approval_id || "";
