@@ -11,6 +11,11 @@ import BookingPanel from "@/components/BookingPanel";
 
 const THREAD_KEY = "travel_thread_id";
 
+function clock(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 export default function Home() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [data, setData] = useState<TravelResponse | null>(null);
@@ -18,6 +23,24 @@ export default function Home() {
   const [error, setError] = useState("");
   const [browser, setBrowser] = useState<BrowserStatus | null>(null);
   const [copied, setCopied] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [running, setRunning] = useState<"plan" | "decision" | "cancel" | null>(null);
+
+  // A plan is one long request, so the only honest sign of life is how long it
+  // has been running. The backend answers in a single response and does not
+  // stream stage updates, so nothing here may claim a step finished.
+  useEffect(() => {
+    if (!running) {
+      setElapsed(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsed(0);
+    const timer = setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [running]);
 
   useEffect(() => {
     setThreadId(localStorage.getItem(THREAD_KEY));
@@ -37,6 +60,7 @@ export default function Home() {
 
   async function handleTravel(message: string) {
     setLoading(true);
+    setRunning("plan");
     setError("");
     try {
       const response = await api.travel(message, threadId);
@@ -45,12 +69,14 @@ export default function Home() {
       setError(caught instanceof Error ? caught.message : "Something went wrong.");
     } finally {
       setLoading(false);
+      setRunning(null);
     }
   }
 
   async function handleDecision(payload: DecisionPayload) {
     if (!threadId) return;
     setLoading(true);
+    setRunning("decision");
     setError("");
     try {
       const response = await api.approve(threadId, payload);
@@ -59,12 +85,14 @@ export default function Home() {
       setError(caught instanceof Error ? caught.message : "Something went wrong.");
     } finally {
       setLoading(false);
+      setRunning(null);
     }
   }
 
   async function handleCancel() {
     if (!threadId) return;
     setLoading(true);
+    setRunning("cancel");
     setError("");
     try {
       const response = await api.cancel(threadId);
@@ -73,6 +101,7 @@ export default function Home() {
       setError(caught instanceof Error ? caught.message : "Something went wrong.");
     } finally {
       setLoading(false);
+      setRunning(null);
     }
   }
 
@@ -143,6 +172,28 @@ export default function Home() {
 
         {error ? <div className="error-box">{error}</div> : null}
 
+        {loading ? (
+          <section className="card waiting-card" aria-live="polite">
+            <div className="waiting-head">
+              <span className="waiting-dot" aria-hidden="true" />
+              <strong>
+                {running === "plan"
+                  ? "Building your plan"
+                  : running === "cancel"
+                    ? "Requesting cancellation"
+                    : "Recording your decision"}
+                {" · "}
+                {clock(elapsed)} elapsed
+              </strong>
+            </div>
+            <p className="muted">
+              {running === "plan"
+                ? "A full plan usually takes one to two minutes. Flights, hotels, weather and the day-by-day itinerary are all worked out before the answer comes back, so the plan appears in one go when the run finishes."
+                : "This is a single request to the backend, so it may take a few seconds to come back."}
+            </p>
+          </section>
+        ) : null}
+
         {data ? (
           <div className="results">
             <section className="card result-card">
@@ -166,7 +217,7 @@ export default function Home() {
 
               {data.progress && data.progress.length > 0 ? (
                 <div className="progress-box">
-                  <h3>Progress</h3>
+                  <h3>Stages from this run</h3>
                   <ul>
                     {data.progress.slice(-8).map((line, index) => (
                       <li key={`${line}-${index}`}>{line}</li>
