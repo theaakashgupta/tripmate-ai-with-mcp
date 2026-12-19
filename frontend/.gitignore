@@ -3,3 +3,8 @@ node_modules/
 out/
 *.tsbuildinfo
 .env*.local
+
+# The repo-root Python .gitignore ignores any directory named "lib";
+# this frontend has a real one that must be committed.
+!lib/
+!lib/**

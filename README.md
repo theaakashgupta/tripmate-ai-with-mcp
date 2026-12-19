@@ -147,6 +147,25 @@ npm run dev
 Then open **http://127.0.0.1:3000/**. Requests to `/api/*` are proxied to the
 FastAPI server on port 8000 (see `frontend/README.md`).
 
+### Hosting the frontend on Vercel
+
+The FastAPI app on Render keeps serving the API; the Next.js UI can run on
+Vercel instead, so the page itself loads instantly while the API stays where
+it is. The live UI is at **https://tripmatetravel.vercel.app**.
+
+1. Import this repository at [vercel.com/new](https://vercel.com/new), pick
+   **frontend** as the root directory. Next.js is detected automatically.
+2. Add the environment variable
+   `BACKEND_URL=https://tripmate-ai-with-mcp-1.onrender.com` (the Render URL of
+   this API). It is inlined at build time, so redeploy after changing it.
+3. Deploy. `next.config.mjs` rewrites `/api/*` to `BACKEND_URL`, so the browser
+   only ever talks to the Vercel domain and no CORS setup is needed.
+
+`.github/workflows/keep-alive.yml` pings `GET /health` every 10 minutes so the
+free Render instance does not spin down and cold start in front of a visitor.
+GitHub pauses scheduled workflows after 60 days without repository activity,
+so re-enable it from the Actions tab if that happens.
+
 ## Using MCP Tools
 
 The app uses MCP behind the scenes, so there is no separate frontend change required after the environment is set up.

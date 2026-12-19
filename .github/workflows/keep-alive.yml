@@ -1,0 +1,38 @@
+name: Keep the Render backend warm
+
+# Render's free plan spins an instance down after ~15 minutes without traffic,
+# and the next request then waits ~30-60s for a cold start. This workflow pings
+# the public health endpoint every 10 minutes so the API is already awake when
+# someone opens the Vercel frontend.
+#
+# One service only: a free Render account includes 750 instance hours a month,
+# and keeping a single always-on instance awake uses roughly 730 of them.
+
+on:
+  schedule:
+    # Every 10 minutes. GitHub can delay scheduled runs under load.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /health
+        run: |
+          # A cold instance needs up to ~60s to answer, so allow 90s and retry
+          # once before failing.
+          for attempt in 1 2; do
+            if curl --fail --silent --show-error --location \
+                --max-time 90 \
+                https://tripmate-ai-with-mcp-1.onrender.com/health; then
+              echo ""
+              echo "Backend is awake."
+              exit 0
+            fi
+            echo "Attempt ${attempt} failed; retrying in 20s." >&2
+            sleep 20
+          done
+          echo "Backend did not answer; it may be redeploying." >&2
+          exit 1
