@@ -151,7 +151,7 @@ FastAPI server on port 8000 (see `frontend/README.md`).
 
 The FastAPI app on Render keeps serving the API; the Next.js UI can run on
 Vercel instead, so the page itself loads instantly while the API stays where
-it is. The live UI is at **https://tripmate-ai-theta-seven.vercel.app**.
+it is. The live UI is at **https://tripmate-aakash.vercel.app**.
 
 1. Import this repository at [vercel.com/new](https://vercel.com/new), pick
    **frontend** as the root directory. Next.js is detected automatically.
