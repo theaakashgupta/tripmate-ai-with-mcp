@@ -745,3 +745,33 @@ footer {
   .modify-box { flex-direction: column; }
   .modify-box button { width: 100%; }
 }
+
+.waiting-card {
+  margin-top: 18px;
+}
+
+.waiting-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--slate-900);
+}
+
+.waiting-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blue);
+  animation: waiting-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes waiting-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+.waiting-card p {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
