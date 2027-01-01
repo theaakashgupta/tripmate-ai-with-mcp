@@ -2278,70 +2278,103 @@ graph.add_edge("final_agent", END)
 
 
 # =========================
-# PostgreSQL Checkpointer
+# Checkpointer (PostgreSQL, with in-memory fallback)
 # =========================
-DATABASE_URL = get_database_url()
+# The API must boot even when no database is reachable: a suspended or
+# expired Postgres used to kill the whole process at import time, which
+# took the live demo down. With a working DATABASE_URL nothing changes;
+# without one, conversation state lives in memory for the life of the
+# process.
+DATABASE_URL = None
+DB_FALLBACK_REASON = None
 
-_conn = psycopg.connect(
-    DATABASE_URL,
-    autocommit=True,
-    row_factory=dict_row
-)
 
-# Guard: never let the checkpointer write non-ASCII payloads (e.g. \u202f)
-# into a database whose encoding can't represent them.
-with _conn.cursor() as _cur:
-    _cur.execute("SHOW server_encoding")
-    _server_encoding = _cur.fetchone()["server_encoding"]
-    if _server_encoding.upper() != "UTF8":
-        raise RuntimeError(
-            f"Database encoding is {_server_encoding!r}, but UTF8 is required "
-            f"to store chat/itinerary text. Recreate the database with "
-            f"ENCODING 'UTF8' and update DATABASE_URL."
+def _open_database():
+    """Return (connection, url) for a usable Postgres, or (None, None)."""
+    global DB_FALLBACK_REASON
+    try:
+        url = get_database_url()
+    except Exception as error:
+        DB_FALLBACK_REASON = str(error)
+        print(f"[db] {error} Falling back to in-memory state.")
+        return None, None
+
+    try:
+        conn = psycopg.connect(url, autocommit=True, row_factory=dict_row)
+
+        # Guard: never let the checkpointer write non-ASCII payloads (e.g. \u202f)
+        # into a database whose encoding can't represent them.
+        with conn.cursor() as cur:
+            cur.execute("SHOW server_encoding")
+            server_encoding = cur.fetchone()["server_encoding"]
+            if server_encoding.upper() != "UTF8":
+                raise RuntimeError(
+                    f"Database encoding is {server_encoding!r}, but UTF8 is "
+                    f"required to store chat/itinerary text. Recreate the "
+                    f"database with ENCODING 'UTF8' and update DATABASE_URL."
+                )
+            cur.execute("SET client_encoding TO 'UTF8'")
+        return conn, url
+    except Exception as error:
+        DB_FALLBACK_REASON = str(error)
+        print(f"[db] could not use DATABASE_URL ({error}); "
+              f"falling back to in-memory state.")
+        return None, None
+
+
+_conn, DATABASE_URL = _open_database()
+
+if _conn is not None:
+    checkpointer = PostgresSaver(_conn)
+    checkpointer.setup()
+
+    # Durable booking log (references + receipts survive restarts).
+    with _conn.cursor() as _cur:
+        _cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS booking_records (
+                record_id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                reference TEXT NOT NULL,
+                status TEXT NOT NULL,
+                provider TEXT,
+                title TEXT,
+                approval_id TEXT,
+                details JSONB,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+            """
         )
-    _cur.execute("SET client_encoding TO 'UTF8'")
-
-checkpointer = PostgresSaver(_conn)
-checkpointer.setup()
-
-# Durable booking log (references + receipts survive restarts).
-with _conn.cursor() as _cur:
-    _cur.execute(
-        """
-        CREATE TABLE IF NOT EXISTS booking_records (
-            record_id TEXT PRIMARY KEY,
-            thread_id TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            reference TEXT NOT NULL,
-            status TEXT NOT NULL,
-            provider TEXT,
-            title TEXT,
-            approval_id TEXT,
-            details JSONB,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        _cur.execute(
+            "CREATE INDEX IF NOT EXISTS booking_records_thread_idx "
+            "ON booking_records (thread_id)"
         )
-        """
+
+    # Booking records use their OWN connection: the checkpointer shares _conn
+    # across worker threads and psycopg forbids mixing pipeline mode with
+    # concurrent cursors on one connection.
+    _booking_conn = psycopg.connect(
+        DATABASE_URL,
+        autocommit=True,
+        row_factory=dict_row
     )
-    _cur.execute(
-        "CREATE INDEX IF NOT EXISTS booking_records_thread_idx "
-        "ON booking_records (thread_id)"
-    )
+else:
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    checkpointer = InMemorySaver()
+    _booking_conn = None
+    _BOOKING_RECORDS_MEMORY = []
 
 travel_graph = graph.compile(checkpointer=checkpointer)
-
-# Booking records use their OWN connection: the checkpointer shares _conn
-# across worker threads and psycopg forbids mixing pipeline mode with
-# concurrent cursors on one connection.
-_booking_conn = psycopg.connect(
-    DATABASE_URL,
-    autocommit=True,
-    row_factory=dict_row
-)
 _booking_conn_lock = threading.Lock()
 
 
 def _save_booking_record(thread_id: str, record: dict):
+    if _booking_conn is None:
+        _BOOKING_RECORDS_MEMORY.append((thread_id, dict(record)))
+        return
     try:
         with _booking_conn_lock, _booking_conn.cursor() as _cur:
             _cur.execute(
@@ -2373,6 +2406,9 @@ def _save_booking_record(thread_id: str, record: dict):
 
 
 def load_booking_records(thread_id: str) -> list:
+    if _booking_conn is None:
+        return [dict(record) for tid, record in _BOOKING_RECORDS_MEMORY
+                if tid == thread_id]
     try:
         with _booking_conn_lock, _booking_conn.cursor() as _cur:
             _cur.execute(
